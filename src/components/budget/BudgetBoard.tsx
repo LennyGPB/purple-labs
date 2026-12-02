@@ -1,12 +1,12 @@
 "use client";
 
-import { startTransition, useState, type ReactNode } from "react";
-import { startNewMonth } from "@/actions/budget";
-import { createPurchase, deletePurchase, setPurchaseDone, updatePurchase } from "@/actions/purchases";
-import { createSalary, deleteSalary, setSalaryDone, updateSalary } from "@/actions/salaries";
+import { useState, type ReactNode } from "react";
+import { createPurchase, deletePurchase, reorderPurchases, setPurchaseDone, updatePurchase } from "@/actions/purchases";
+import { createSalary, deleteSalary, reorderSalaries, setSalaryDone, updateSalary } from "@/actions/salaries";
 import {
   createSubscription,
   deleteSubscription,
+  reorderSubscriptions,
   setSubscriptionDone,
   updateSubscription,
 } from "@/actions/subscriptions";
@@ -69,6 +69,7 @@ const subscriptionActions = {
   update: updateSubscription,
   setDone: setSubscriptionDone,
   remove: deleteSubscription,
+  reorder: reorderSubscriptions,
 };
 
 const purchaseActions = {
@@ -76,6 +77,7 @@ const purchaseActions = {
   update: updatePurchase,
   setDone: setPurchaseDone,
   remove: deletePurchase,
+  reorder: reorderPurchases,
 };
 
 const salaryActions = {
@@ -83,30 +85,69 @@ const salaryActions = {
   update: updateSalary,
   setDone: setSalaryDone,
   remove: deleteSalary,
+  reorder: reorderSalaries,
 };
 
 /** Vert si positif, rouge (avec « - ») si négatif. */
-function balanceColor(cents: number) {
-  return cents < 0 ? "text-rose-400" : cents > 0 ? "text-emerald-400" : "text-white";
+function balanceTone(cents: number) {
+  if (cents < 0) return { text: "text-rose-400", dot: "bg-rose-400 shadow-[0_0_8px_rgb(251_113_133/0.9)]" };
+  if (cents > 0) return { text: "text-emerald-400", dot: "bg-emerald-400 shadow-[0_0_8px_rgb(52_211_153/0.9)]" };
+  return { text: "text-white", dot: "bg-zinc-400" };
 }
 
 type ProgressCardProps = { title: string; amountCents: number; detail: string; progress?: number };
 
 /** Carte d'avancement en haut de chaque onglet. */
 function ProgressCard({ title, amountCents, detail, progress }: ProgressCardProps) {
+  const percent = progress === undefined ? undefined : Math.round(progress * 100);
   return (
-    <div className="glass-frost mb-4 animate-fade-in rounded-2xl px-5 py-4">
-      <p className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">{title}</p>
-      <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums text-white">{formatEuros(amountCents)}</p>
-      <p className="mt-1 text-xs text-zinc-500 tabular-nums">{detail}</p>
-      {progress !== undefined && (
-        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
+    <div className="glass-frost relative mb-4 animate-fade-in overflow-hidden rounded-2xl px-5 py-4">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-16 -right-12 size-44 rounded-full bg-violet-600/25 blur-3xl"
+      />
+      <div className="relative flex items-start justify-between gap-3">
+        <p className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">{title}</p>
+        {percent !== undefined && (
+          <span className="rounded-full border border-violet-400/25 bg-violet-500/15 px-2 py-0.5 text-[11px] font-semibold text-violet-200 tabular-nums">
+            {percent} %
+          </span>
+        )}
+      </div>
+      <p className="relative mt-1 text-3xl font-semibold tracking-tight text-white tabular-nums">
+        {formatEuros(amountCents)}
+      </p>
+      <p className="relative mt-1 text-xs text-zinc-500 tabular-nums">{detail}</p>
+      {percent !== undefined && (
+        <div className="relative mt-3 h-1.5 rounded-full bg-white/10">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-violet-500 to-violet-400 transition-[width] duration-500 ease-out"
-            style={{ width: `${Math.round(progress * 100)}%` }}
+            className="h-full rounded-full bg-gradient-to-r from-violet-600 via-violet-500 to-fuchsia-400 shadow-[0_0_12px_rgb(167_139_250/0.7)] transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{ width: `${percent}%` }}
           />
         </div>
       )}
+    </div>
+  );
+}
+
+/** Une moitié du bloc de solde. */
+function Balance({ label, hint, cents }: { label: string; hint: string; cents: number }) {
+  const tone = balanceTone(cents);
+  return (
+    <div className="min-w-0 flex-1 px-4 py-3">
+      <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+        <span aria-hidden className={cn("size-1.5 rounded-full", tone.dot)} />
+        {label}
+      </p>
+      <p
+        className={cn(
+          "mt-0.5 truncate text-xl font-semibold tracking-tight tabular-nums transition-colors duration-300",
+          tone.text,
+        )}
+      >
+        {formatEuros(cents)}
+      </p>
+      <p className="text-[11px] text-zinc-500">{hint}</p>
     </div>
   );
 }
@@ -121,7 +162,6 @@ type BudgetBoardProps = { subscriptions: PriceItem[]; purchases: PriceItem[]; sa
 export function BudgetBoard({ subscriptions, purchases, salaries }: BudgetBoardProps) {
   const [tab, setTab] = useState<Tab>("abonnements");
   const [target, setTarget] = useState<PriceItemSheetTarget>(null);
-  const [confirmNewMonth, setConfirmNewMonth] = useState(false);
   const lists = {
     abonnements: usePriceList(subscriptions, subscriptionActions),
     achats: usePriceList(purchases, purchaseActions),
@@ -133,7 +173,6 @@ export function BudgetBoard({ subscriptions, purchases, salaries }: BudgetBoardP
 
   const plannedCents = salaire.totalCents - subs.totalCents - achats.doneCents;
   const availableCents = salaire.doneCents - subs.doneCents - achats.doneCents;
-  const canStartNewMonth = subs.doneCount + salaire.doneCount > 0;
 
   const progressOf = (doneCents: number, totalCents: number) => (totalCents > 0 ? doneCents / totalCents : 0);
 
@@ -156,19 +195,6 @@ export function BudgetBoard({ subscriptions, purchases, salaries }: BudgetBoardP
       progress: progressOf(salaire.doneCents, salaire.totalCents),
     },
   };
-
-  function newMonth() {
-    if (!confirmNewMonth) {
-      setConfirmNewMonth(true);
-      return;
-    }
-    setConfirmNewMonth(false);
-    startTransition(async () => {
-      subs.applyResetDone();
-      salaire.applyResetDone();
-      await startNewMonth();
-    });
-  }
 
   return (
     <>
@@ -199,37 +225,27 @@ export function BudgetBoard({ subscriptions, purchases, salaries }: BudgetBoardP
         emptyIcon={config.icon}
         onToggle={current.toggle}
         onOpen={setTarget}
+        onReorder={current.reorder}
       />
 
       {/* Espace réservé sous la liste pour la barre de solde fixe */}
-      <div className="h-36 md:h-32" />
+      <div className="h-24" />
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-20 px-3 md:bottom-6 md:left-68 md:px-0">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-20 px-3 md:bottom-6 md:left-68 md:px-0">
         <div className="pointer-events-auto mx-auto max-w-3xl md:px-8">
-          <div className="glass-frost flex items-center gap-4 rounded-2xl px-5 py-3.5">
-            <dl className="min-w-0 flex-1 space-y-1">
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Solde prévu</dt>
-                <dd className={cn("text-lg font-semibold tabular-nums", balanceColor(plannedCents))}>
-                  {formatEuros(plannedCents)}
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Disponible</dt>
-                <dd className={cn("text-lg font-semibold tabular-nums", balanceColor(availableCents))}>
-                  {formatEuros(availableCents)}
-                </dd>
-              </div>
-            </dl>
-            <Button
-              variant="ghost"
-              disabled={!canStartNewMonth}
-              onClick={newMonth}
-              onBlur={() => setConfirmNewMonth(false)}
-              className="shrink-0"
-            >
-              {confirmNewMonth ? "Confirmer ?" : "Nouveau mois"}
-            </Button>
+          <div className="glass-frost relative flex animate-slide-up overflow-hidden rounded-2xl">
+            {/* Liseré lumineux en haut + halo violet */}
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-violet-300/70 to-transparent"
+            />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute -bottom-10 left-1/2 h-20 w-2/3 -translate-x-1/2 rounded-full bg-violet-600/30 blur-2xl"
+            />
+            <Balance label="Solde prévu" hint="Fin du mois" cents={plannedCents} />
+            <span aria-hidden className="my-3 w-px bg-gradient-to-b from-transparent via-white/15 to-transparent" />
+            <Balance label="Disponible" hint="Maintenant" cents={availableCents} />
           </div>
         </div>
       </div>

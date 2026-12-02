@@ -29,3 +29,11 @@ export function isDateInput(value: unknown): value is string {
 export function isTimeInput(value: unknown): value is string {
   return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
+
+/** Liste d'identifiants distincts (500 max), ex. un nouvel ordre d'affichage. */
+export function requireIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > 500) throw new Error("Identifiants invalides");
+  const ids = value.map(requireId);
+  if (new Set(ids).size !== ids.length) throw new Error("Identifiants en double");
+  return ids;
+}

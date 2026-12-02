@@ -62,7 +62,11 @@ model Subscription {
   priceCents Int
   /// true = payé (case cochée). Compte toujours dans le solde prévu.
   done       Boolean  @default(false)
+  /// Ordre d'affichage (glisser-déposer), croissant.
+  position   Int      @default(0)
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([position])
 }
 
 model Purchase {
@@ -72,7 +76,11 @@ model Purchase {
   priceCents Int
   /// true = acheté (case cochée) : liste d'envies, seuls les achats cochés comptent dans le budget.
   done       Boolean  @default(false)
+  /// Ordre d'affichage (glisser-déposer), croissant.
+  position   Int      @default(0)
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([position])
 }
 
 model Salary {
@@ -82,5 +90,9 @@ model Salary {
   priceCents Int
   /// true = reçu (case cochée). Compte toujours dans le solde prévu.
   done       Boolean  @default(false)
+  /// Ordre d'affichage (glisser-déposer), croissant.
+  position   Int      @default(0)
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([position])
 }

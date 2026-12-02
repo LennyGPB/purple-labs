@@ -10,9 +10,9 @@ const select = { id: true, title: true, priceCents: true, done: true } as const;
 export default async function BudgetPage() {
   await requireSession();
   const [subscriptions, purchases, salaries] = await Promise.all([
-    prisma.subscription.findMany({ select, orderBy: { createdAt: "asc" } }),
-    prisma.purchase.findMany({ select, orderBy: { createdAt: "asc" } }),
-    prisma.salary.findMany({ select, orderBy: { createdAt: "asc" } }),
+    prisma.subscription.findMany({ select, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }),
+    prisma.purchase.findMany({ select, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }),
+    prisma.salary.findMany({ select, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }),
   ]);
 
   return <BudgetBoard subscriptions={subscriptions} purchases={purchases} salaries={salaries} />;

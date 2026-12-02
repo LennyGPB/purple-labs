@@ -8,7 +8,8 @@ type OptimisticAction =
   | { type: "upsert"; item: PriceItem }
   | { type: "setDone"; id: string; done: boolean }
   | { type: "resetDone" }
-  | { type: "delete"; id: string };
+  | { type: "delete"; id: string }
+  | { type: "reorder"; ids: string[] };
 
 function reducer(list: PriceItem[], action: OptimisticAction): PriceItem[] {
   switch (action.type) {
@@ -22,7 +23,15 @@ function reducer(list: PriceItem[], action: OptimisticAction): PriceItem[] {
       return list.map((i) => ({ ...i, done: false }));
     case "delete":
       return list.filter((i) => i.id !== action.id);
+    case "reorder":
+      return applyOrder(list, action.ids);
   }
+}
+
+/** Trie `list` selon `ids` ; les éléments absents de `ids` restent à la fin, dans leur ordre. */
+export function applyOrder(list: PriceItem[], ids: string[]): PriceItem[] {
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  return [...list].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
 }
 
 /** État optimiste d'une liste titre + montant : chaque action s'affiche avant la réponse du serveur. */
@@ -58,6 +67,12 @@ export function usePriceList(items: PriceItem[], actions: PriceListActions) {
 
     remove(id: string) {
       run({ type: "delete", id }, () => actions.remove(id));
+    },
+
+    /** Les éléments pas encore enregistrés (temp-…) sont ignorés côté serveur. */
+    reorder(ids: string[]) {
+      const saved = ids.filter((id) => !id.startsWith("temp-"));
+      run({ type: "reorder", ids }, () => actions.reorder(saved));
     },
 
     /** Décoche tout (affichage seulement) : à appeler dans une transition. */

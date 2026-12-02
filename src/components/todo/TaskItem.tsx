@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { CheckIcon, ClockIcon, TrashIcon } from "@/components/icons";
+import { CheckedFill, strikeClass } from "@/components/ui/CheckedFill";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { SwipeRow } from "@/components/ui/SwipeRow";
 import { cn } from "@/lib/cn";
@@ -21,6 +23,13 @@ type TaskItemProps = {
 export function TaskItem({ task, todayKey, categoryName, onToggle, onDelete, onEdit }: TaskItemProps) {
   const overdue = !task.done && task.dueAt !== null && dayKey(task.dueAt) < todayKey;
   const isTemp = task.id.startsWith("temp-");
+  // Incrémenté quand on coche : rejoue le reflet lumineux.
+  const [flash, setFlash] = useState(0);
+
+  function toggle() {
+    if (!task.done) setFlash((n) => n + 1);
+    onToggle(task);
+  }
 
   return (
     <li className="animate-fade-in">
@@ -32,7 +41,7 @@ export function TaskItem({ task, todayKey, categoryName, onToggle, onDelete, onE
                 label: task.done ? "Rouvrir" : "Terminer",
                 icon: <CheckIcon className="size-5" strokeWidth={2.4} />,
                 className: "bg-violet-600",
-                onTrigger: () => onToggle(task),
+                onTrigger: toggle,
               }
         }
         left={
@@ -47,13 +56,15 @@ export function TaskItem({ task, todayKey, categoryName, onToggle, onDelete, onE
               }
         }
       >
-        <div className="flex items-center gap-3 px-4 py-3">
-          <Checkbox checked={task.done} onChange={() => onToggle(task)} label={`Marquer « ${task.title} » comme faite`} />
-          <button type="button" onClick={() => onEdit(task)} className="min-w-0 flex-1 text-left">
+        <div className="relative flex items-center gap-3 overflow-hidden px-4 py-3">
+          <CheckedFill done={task.done} flashKey={flash} />
+          <Checkbox checked={task.done} onChange={toggle} label={`Marquer « ${task.title} » comme faite`} />
+          <button type="button" onClick={() => onEdit(task)} className="relative min-w-0 flex-1 text-left">
             <span
               className={cn(
-                "block truncate text-[15px] transition-colors duration-300",
-                task.done ? "text-zinc-500 line-through" : "text-white",
+                "inline-block max-w-full truncate align-top text-[15px] transition-colors duration-300",
+                task.done ? "text-violet-100/60" : "text-white",
+                strikeClass(task.done),
               )}
             >
               {task.title}
@@ -64,7 +75,7 @@ export function TaskItem({ task, todayKey, categoryName, onToggle, onDelete, onE
                   <span
                     className={cn(
                       "flex items-center gap-1",
-                      overdue ? "text-rose-300" : task.done ? "text-zinc-600" : "text-zinc-500",
+                      overdue ? "text-rose-300" : task.done ? "text-violet-300/50" : "text-zinc-500",
                     )}
                   >
                     <ClockIcon className="size-3.5" />

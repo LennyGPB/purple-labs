@@ -24,6 +24,8 @@ import type { TaskView } from "./types";
 
 /** Délai pendant lequel une suppression peut être annulée. */
 const UNDO_DELAY = 4000;
+/** Une tâche qu'on vient de cocher reste à sa place ce temps-là (animation), puis rejoint « Terminées ». */
+const LINGER_DELAY = 1100;
 
 type OptimisticAction = { type: "add"; task: TaskView } | { type: "update"; id: string; patch: Partial<TaskView> };
 
@@ -55,6 +57,7 @@ export function TodoBoard({ tasks, categories }: { tasks: TaskView[]; categories
   // Suppressions en attente : masquées tout de suite, envoyées au serveur après UNDO_DELAY.
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(new Set());
   const [undo, setUndo] = useState<{ id: string; title: string } | null>(null);
+  const [lingering, setLingering] = useState<ReadonlySet<string>>(new Set());
   const deleteTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const todayKey = dayKey(new Date());
 
@@ -73,13 +76,21 @@ export function TodoBoard({ tasks, categories }: { tasks: TaskView[]; categories
   const categoryNames = new Map(categories.map((c) => [c.id, c.name]));
   const visible = optimisticTasks.filter((t) => !hiddenIds.has(t.id) && matchesFilter(t.categoryId, activeFilter));
 
-  const pending = visible.filter((t) => !t.done);
+  // Tâches à faire par catégorie, affichées dans les puces de filtre.
+  const counts: Record<string, number> = { all: 0 };
+  for (const t of optimisticTasks) {
+    if (t.done || hiddenIds.has(t.id)) continue;
+    counts.all++;
+    if (t.categoryId) counts[t.categoryId] = (counts[t.categoryId] ?? 0) + 1;
+  }
+
+  const pending = visible.filter((t) => !t.done || lingering.has(t.id));
   const dated = pending.filter((t): t is DatedTask => t.dueAt !== null);
   const today = dated.filter((t) => dayKey(t.dueAt) <= todayKey).sort(byDue);
   const upcoming = dated.filter((t) => dayKey(t.dueAt) > todayKey).sort(byDue);
   const undated = pending.filter((t) => t.dueAt === null);
   const done = visible
-    .filter((t) => t.done)
+    .filter((t) => t.done && !lingering.has(t.id))
     .sort((a, b) => (b.doneAt?.getTime() ?? 0) - (a.doneAt?.getTime() ?? 0));
 
   function run(action: OptimisticAction, mutation: () => Promise<void>) {
@@ -109,11 +120,24 @@ export function TodoBoard({ tasks, categories }: { tasks: TaskView[]; categories
     );
   };
 
-  const handleToggle = (task: TaskView) =>
+  const handleToggle = (task: TaskView) => {
+    if (!task.done) {
+      setLingering((ids) => new Set(ids).add(task.id));
+      setTimeout(
+        () =>
+          setLingering((ids) => {
+            const next = new Set(ids);
+            next.delete(task.id);
+            return next;
+          }),
+        LINGER_DELAY,
+      );
+    }
     run(
       { type: "update", id: task.id, patch: { done: !task.done, doneAt: task.done ? null : new Date() } },
       () => setTaskDone(task.id, !task.done),
     );
+  };
 
   const handleSave = (id: string, input: TaskInput) => {
     setEditing(null);
@@ -188,6 +212,7 @@ export function TodoBoard({ tasks, categories }: { tasks: TaskView[]; categories
         items={categories}
         selected={activeFilter}
         labels={{ all: "Toutes", create: "Catégorie", edit: "Modifier la catégorie" }}
+        counts={counts}
         onSelect={setFilter}
         onCreate={() => setCategoryTarget("new")}
         onEdit={setCategoryTarget}

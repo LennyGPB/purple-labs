@@ -14,6 +14,8 @@ export type PriceListActions = {
   update: (id: string, input: PriceItemInput) => Promise<void>;
   setDone: (id: string, done: boolean) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** Nouvel ordre d'affichage (ids dans l'ordre voulu). */
+  reorder: (ids: string[]) => Promise<void>;
 };
 
 export type PriceListLabels = {
